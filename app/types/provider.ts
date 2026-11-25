@@ -50,6 +50,7 @@ export interface PaymentOption {
 }
 
 export const PROVIDER_NAMES: Record<string, string> = {
+  tbank: 'Т-Банк',
   wata: 'Wata',
   robokassa: 'Robokassa',
   tebex: 'Tebex',
