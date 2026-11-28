@@ -16,6 +16,11 @@ const credentialLabels: Record<string, Record<string, { label: string, placehold
     shopId: { label: 'Shop ID', placeholder: 'Из личного кабинета ЮKassa' },
     secretKey: { label: 'Секретный ключ', placeholder: '' }
   },
+  tbank: {
+    terminalKey: { label: 'Ключ терминала (TerminalKey)', placeholder: 'Из личного кабинета Т-Банк Бизнес' },
+    password: { label: 'Пароль терминала', placeholder: '' },
+    apiToken: { label: 'API-токен (если требуется терминалу)', placeholder: '' }
+  },
   heleket: {
     apiKey: { label: 'API Key', placeholder: 'Из личного кабинета Heleket' },
     merchantId: { label: 'Merchant ID', placeholder: '' }
@@ -44,6 +49,7 @@ const credentialLabels: Record<string, Record<string, { label: string, placehold
 
 const webhookUrls: Record<string, string> = {
   yookassa: `Магазин в ЮKassa → Интеграция → HTTP-уведомления: ${url}/webhooks/yookassa`,
+  tbank: `Включите HTTP(S)-уведомления в настройках терминала Т-Банка. Backend передаёт адрес ${url}/webhooks/tbank при создании платежа.`,
   heleket: `При создании мерчанта Heleket укажите ${url}/webhooks/heleket`,
   cryptobot: `@CryptoBot → Crypto Pay → My Apps → приложение → Webhooks: ${url}/webhooks/cryptobot`,
   wata: `В терминале WATA укажите webhook ${url}/webhooks/wata`,
@@ -94,7 +100,7 @@ function getPlaceholder(key: string): string {
         icon="i-lucide-info"
         color="info"
         variant="subtle"
-        title="Добавьте webhook"
+        :title="provider.providerId === 'tbank' ? 'Уведомления об оплате' : 'Добавьте webhook'"
         :description="webhookUrls[provider.providerId]"
       />
     </div>
