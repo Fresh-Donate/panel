@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
-import type { Group, Product, ProductSection } from '~/types'
+import type { Group, OrderPlacement, Product, ProductSection } from '~/types'
 
 const props = defineProps<{
   sections: ProductSection[]
   grouped: boolean
   collapsed: Set<string>
+  canReorder: boolean
   multiServerEnabled?: boolean
   productActions: (product: Product, sectionKey: string) => DropdownMenuItem[][]
   groupActions: (group: Group) => DropdownMenuItem[][]
@@ -16,10 +17,13 @@ const emit = defineEmits<{
   toggle: [key: string]
   editGroup: [group: Group]
   move: [productId: string, from: string, to: string]
+  reorder: [productId: string, targetId: string, placement: OrderPlacement]
 }>()
 
-const { source, target, start, over, leave, drop, end, isDragged } = useProductDrag(
-  (productId, from, to) => emit('move', productId, from, to)
+const { source, target, start, over, leave, drop, end, isDragged, overProduct, leaveProduct, dropProduct, dropIndicator } = useProductDrag(
+  (productId, from, to) => emit('move', productId, from, to),
+  (productId, targetId, placement) => emit('reorder', productId, targetId, placement),
+  () => props.canReorder
 )
 
 const visibleSections = computed(() =>
@@ -59,11 +63,14 @@ const visibleSections = computed(() =>
             :product="product"
             :actions="productActions(product, section.key)"
             :multi-server-enabled="multiServerEnabled"
-            :movable="grouped"
-            :class="{ 'opacity-40': isDragged(product.id, section.key) }"
+            :movable="grouped || (canReorder && section.products.length > 1)"
+            :class="[dropIndicator(product.id, section.key), { 'opacity-40': isDragged(product.id, section.key) }]"
             @open="emit('open', $event)"
             @dragstart="start($event, product.id, section.key)"
             @dragend="end"
+            @dragover="overProduct($event, product.id, section.key)"
+            @dragleave="leaveProduct($event, product.id, section.key)"
+            @drop="dropProduct($event, product.id, section.key)"
           />
         </div>
 
