@@ -134,7 +134,7 @@ function setCoinPackage(denomination: string, packageId: string) {
             />
 
             <ProviderFiscalizationCard
-              v-if="selectedProvider.providerId === 'robokassa' || selectedProvider.providerId === 'yookassa'"
+              v-if="['robokassa', 'yookassa', 'tbank'].includes(selectedProvider.providerId)"
               :provider="selectedProvider"
               @update:config="selectedProvider.providerConfig = $event"
             />
