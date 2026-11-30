@@ -9,7 +9,7 @@ const emit = defineEmits<{
   'update:config': [config: ProviderConfig]
 }>()
 
-const ROBOKASSA_SNO = [
+const TAXATION_SYSTEMS = [
   { label: 'ОСН (общая)', value: 'osn' },
   { label: 'УСН доходы', value: 'usn_income' },
   { label: 'УСН доходы минус расходы', value: 'usn_income_outcome' },
@@ -47,6 +47,24 @@ const ROBOKASSA_PAYMENT_OBJECT = [
   { label: 'Иное', value: 'another' }
 ]
 
+const TBANK_TAX = [
+  { label: 'Без НДС', value: 'none' },
+  { label: 'НДС 0%', value: 'vat0' },
+  { label: 'НДС 5%', value: 'vat5' },
+  { label: 'НДС 7%', value: 'vat7' },
+  { label: 'НДС 10%', value: 'vat10' },
+  { label: 'НДС 22%', value: 'vat22' },
+  { label: 'НДС 5/105', value: 'vat105' },
+  { label: 'НДС 7/107', value: 'vat107' },
+  { label: 'НДС 10/110', value: 'vat110' },
+  { label: 'НДС 22/122', value: 'vat122' }
+]
+
+const TBANK_FFD_VERSIONS = ['1.05', '1.2']
+const TBANK_PAYMENT_OBJECT = ROBOKASSA_PAYMENT_OBJECT.filter(({ value }) =>
+  ['service', 'commodity', 'job', 'intellectual_activity', 'another'].includes(value)
+)
+
 const YOOKASSA_VAT = [
   { label: '1 - Без НДС', value: 1 },
   { label: '2 - НДС 0%', value: 2 },
@@ -79,6 +97,7 @@ const YOOKASSA_PAYMENT_SUBJECT = [
 ]
 
 const isRobokassa = computed(() => props.provider.providerId === 'robokassa')
+const isTBank = computed(() => props.provider.providerId === 'tbank')
 
 const fiscalization = computed<FiscalizationConfig>(() => props.provider.providerConfig?.fiscalization || {})
 
@@ -91,6 +110,7 @@ function update(patch: FiscalizationConfig): void {
 }
 
 const defaults = computed<FiscalizationConfig>(() => {
+  if (isTBank.value) return {}
   if (isRobokassa.value) {
     return {
       sno: 'usn_income',
@@ -128,14 +148,31 @@ function setEnabled(value: boolean): void {
         />
       </UFormField>
 
-      <template v-if="enabled && isRobokassa">
+      <template v-if="enabled && (isRobokassa || isTBank)">
+        <UFormField
+          v-if="isTBank"
+          label="Версия ФФД"
+          description="Выберите формат из настроек онлайн-кассы Т-Банка."
+          required
+        >
+          <USelect
+            :model-value="fiscalization.ffdVersion"
+            :items="TBANK_FFD_VERSIONS"
+            placeholder="Выберите версию"
+            class="w-full max-w-lg"
+            @update:model-value="update({ ffdVersion: $event })"
+          />
+        </UFormField>
+
         <UFormField
           label="Система налогообложения"
-          description="Должна совпадать с СНО, указанной в кабинете Robokassa."
+          :description="`Должна совпадать с СНО, указанной в кабинете ${provider.name}.`"
+          :required="isTBank"
         >
           <USelect
             :model-value="fiscalization.sno || defaults.sno"
-            :items="ROBOKASSA_SNO"
+            :items="TAXATION_SYSTEMS"
+            placeholder="Выберите систему налогообложения"
             class="w-full max-w-lg"
             @update:model-value="update({ sno: $event })"
           />
@@ -143,17 +180,20 @@ function setEnabled(value: boolean): void {
 
         <UFormField
           label="Ставка НДС"
-          description="«Без НДС» - для ИП на УСН или патенте."
+          :description="isTBank ? 'Укажите ставку, которую применяете к этим позициям.' : '«Без НДС» - для ИП на УСН или патенте.'"
+          :required="isTBank"
         >
           <USelect
             :model-value="fiscalization.tax || defaults.tax"
-            :items="ROBOKASSA_TAX"
+            :items="isTBank ? TBANK_TAX : ROBOKASSA_TAX"
+            placeholder="Выберите ставку НДС"
             class="w-full max-w-lg"
             @update:model-value="update({ tax: $event })"
           />
         </UFormField>
 
         <UFormField
+          v-if="isRobokassa"
           label="Признак способа расчёта"
           description="Для донат-магазина обычно «Полный расчёт»."
         >
@@ -168,10 +208,12 @@ function setEnabled(value: boolean): void {
         <UFormField
           label="Признак предмета расчёта"
           description="«Услуга» - для виртуальных привилегий, «Товар» - для физических вещей."
+          :required="isTBank"
         >
           <USelect
             :model-value="fiscalization.paymentObject || defaults.paymentObject"
-            :items="ROBOKASSA_PAYMENT_OBJECT"
+            :items="isTBank ? TBANK_PAYMENT_OBJECT : ROBOKASSA_PAYMENT_OBJECT"
+            placeholder="Выберите предмет расчёта"
             class="w-full max-w-lg"
             @update:model-value="update({ paymentObject: $event })"
           />
@@ -231,7 +273,7 @@ function setEnabled(value: boolean): void {
         color="warning"
         variant="subtle"
         title="Включите, если в кабинете провайдера подключена онлайн-касса"
-        description="Иначе провайдер пришлёт уведомление о нарушении 54-ФЗ и может заблокировать выплаты."
+        :description="isTBank ? 'Если терминал требует чек, создание платежа завершится ошибкой 309.' : 'Иначе провайдер пришлёт уведомление о нарушении 54-ФЗ и может заблокировать выплаты.'"
       />
     </div>
   </UPageCard>

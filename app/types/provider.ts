@@ -9,6 +9,7 @@ export interface FiscalizationConfig {
   enabled?: boolean
   sno?: string
   tax?: string
+  ffdVersion?: string
   paymentMethod?: string
   paymentObject?: string
   vatCode?: number
