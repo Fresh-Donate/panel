@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { PRODUCT_TYPES } from '~/types'
-import type { Group, Product, ProductSection, ProductType } from '~/types'
+import type { Group, OrderPlacement, Product, ProductSection, ProductType } from '~/types'
 
 const props = defineProps<{
   sections: ProductSection[]
   grouped: boolean
   collapsed: Set<string>
+  canReorder: boolean
   productActions: (product: Product, sectionKey: string) => DropdownMenuItem[][]
   groupActions: (group: Group) => DropdownMenuItem[][]
 }>()
@@ -16,9 +17,12 @@ const emit = defineEmits<{
   toggle: [key: string]
   editGroup: [group: Group]
   move: [productId: string, from: string, to: string]
+  reorder: [productId: string, targetId: string, placement: OrderPlacement]
 }>()
 
-const { source, target, start, over, leave, drop, end, isDragged } = useProductDrag(
+const { source, target, start, over, leave, drop, end, isDragged, overItem, leaveItem, dropItem, dropIndicator } = useItemDrag(
+  (productId, targetId, placement) => emit('reorder', productId, targetId, placement),
+  () => props.canReorder,
   (productId, from, to) => emit('move', productId, from, to)
 )
 
@@ -83,19 +87,22 @@ function typeOf(type: ProductType) {
           <tr
             v-for="product in section.products"
             :key="product.id"
-            :draggable="grouped"
+            :draggable="grouped || (canReorder && section.products.length > 1)"
             class="group/row cursor-pointer hover:bg-elevated/50 transition-colors"
-            :class="{ 'opacity-40': isDragged(product.id, section.key) }"
+            :class="[dropIndicator(product.id, section.key), { 'opacity-40': isDragged(product.id, section.key) }]"
             @click="emit('open', product)"
             @dragstart="start($event, product.id, section.key)"
             @dragend="end"
+            @dragover="overItem($event, product.id, section.key)"
+            @dragleave="leaveItem($event, product.id, section.key)"
+            @drop="dropItem($event, product.id, section.key)"
           >
             <td class="px-4 py-3 text-sm">
               <div class="flex items-center gap-3 min-w-0">
                 <UIcon
-                  v-if="grouped"
+                  v-if="grouped || (canReorder && section.products.length > 1)"
                   name="i-lucide-grip-vertical"
-                  class="size-4 -ml-2 -mr-1 shrink-0 text-dimmed cursor-grab opacity-0 group-hover/row:opacity-100 transition-opacity"
+                  class="size-4 -ml-2 -mr-1 shrink-0 text-dimmed cursor-grab group-hover/row:text-muted"
                 />
                 <ProductThumb
                   :product="product"

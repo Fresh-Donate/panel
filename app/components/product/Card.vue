@@ -69,11 +69,11 @@ const hasDetails = computed(() => hasQuantity.value || props.multiServerEnabled 
       >
         <UTooltip
           v-if="movable"
-          text="Перетащите в другую группу"
+          text="Перетащить товар"
         >
           <UIcon
             name="i-lucide-grip-vertical"
-            class="size-4 text-dimmed cursor-grab opacity-0 group-hover/card:opacity-100 transition-opacity"
+            class="size-4 text-dimmed cursor-grab group-hover/card:text-muted"
           />
         </UTooltip>
         <UDropdownMenu :items="actions">

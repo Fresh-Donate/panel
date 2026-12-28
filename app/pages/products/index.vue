@@ -14,6 +14,9 @@ const groups = ref<Group[]>([])
 const servers = ref<Server[]>([])
 const multiServerEnabled = ref(false)
 const loading = ref(true)
+const savingOrder = ref(false)
+const productOrder = useItemOrder('products', products, savingOrder)
+const groupOrder = useItemOrder('groups', groups, savingOrder)
 
 const showProductForm = ref(false)
 const editingProduct = ref<Product | null>(null)
@@ -22,9 +25,12 @@ const showGroupForm = ref(false)
 const editingGroup = ref<Group | null>(null)
 
 const UNGROUPED = 'ungrouped'
+const ALL_PRODUCTS = 'all-products'
 
 const view = useLocalStorage('fd:products:view', 'list')
+const groupProducts = useLocalStorage('fd:products:grouped', true)
 const collapsedKeys = useLocalStorage<string[]>('fd:products:collapsed', [])
+const grouped = computed(() => groups.value.length > 0 && (groupProducts.value || products.value.length === 0))
 
 const viewItems: TabsItem[] = [
   { label: 'Список', icon: 'i-lucide-list', value: 'list' },
@@ -67,13 +73,18 @@ function matches(product: Product, q: string) {
 
 const sections = computed<ProductSection[]>(() => {
   const q = query.value
-  const grouped = new Set<string>()
+  if (!grouped.value) {
+    const visible = products.value.filter(product => matches(product, q))
+    return visible.length > 0 ? [{ key: ALL_PRODUCTS, group: null, products: visible }] : []
+  }
+
+  const groupedIds = new Set<string>()
   const result: ProductSection[] = []
 
   for (const group of groups.value) {
     const ids = new Set(group.productIds)
     const members = products.value.filter(p => ids.has(p.id))
-    members.forEach(p => grouped.add(p.id))
+    members.forEach(p => groupedIds.add(p.id))
 
     const groupHit = !!q && group.name.toLowerCase().includes(q)
     const visible = members.filter(p => matches(p, groupHit ? '' : q))
@@ -81,8 +92,8 @@ const sections = computed<ProductSection[]>(() => {
     result.push({ key: group.id, group, products: visible })
   }
 
-  const rest = products.value.filter(p => !grouped.has(p.id) && matches(p, q))
-  if (rest.length > 0 || (groups.value.length > 0 && !filtersActive.value)) {
+  const rest = products.value.filter(p => !groupedIds.has(p.id) && matches(p, q))
+  if (rest.length > 0 || !filtersActive.value) {
     result.push({ key: UNGROUPED, group: null, products: rest })
   }
   return result
@@ -91,6 +102,10 @@ const sections = computed<ProductSection[]>(() => {
 const isEmpty = computed(() => products.value.length === 0 && groups.value.length === 0)
 
 const collapsed = computed(() => new Set(filtersActive.value ? [] : collapsedKeys.value))
+
+function toggleGrouping() {
+  groupProducts.value = !groupProducts.value
+}
 
 function toggleSection(key: string) {
   collapsedKeys.value = collapsedKeys.value.includes(key)
@@ -222,14 +237,15 @@ async function deleteGroup(group: Group) {
 }
 
 function moveTargets(product: Product, from: string): DropdownMenuItem[] {
+  const currentGroups = from === ALL_PRODUCTS ? groupIdsOf(product.id) : [from]
   const targets: DropdownMenuItem[] = groups.value
-    .filter(g => g.id !== from)
+    .filter(g => !currentGroups.includes(g.id))
     .map(g => ({
       label: g.name,
       icon: 'i-lucide-layers',
       onSelect: () => moveProduct(product.id, from, g.id)
     }))
-  if (from !== UNGROUPED) {
+  if (currentGroups.some(id => id !== UNGROUPED)) {
     if (targets.length > 0) targets.push({ type: 'separator' })
     targets.push({
       label: 'Без группы',
@@ -242,6 +258,8 @@ function moveTargets(product: Product, from: string): DropdownMenuItem[] {
 
 function productActions(product: Product, sectionKey: string): DropdownMenuItem[][] {
   const targets = moveTargets(product, sectionKey)
+  const section = sections.value.find(section => section.key === sectionKey)
+  const order = productOrder.orderActions(product.id, section?.products ?? [])
   return [[{
     label: 'Редактировать',
     icon: 'i-lucide-pencil',
@@ -252,7 +270,7 @@ function productActions(product: Product, sectionKey: string): DropdownMenuItem[
     onSelect: () => duplicateProduct(product.id)
   }, ...(targets.length > 0
     ? [{ label: 'Переместить в', icon: 'i-lucide-folder-input', children: targets }]
-    : [])], [{
+    : [])], ...(order.length > 0 ? [order] : []), [{
     label: 'Удалить',
     icon: 'i-lucide-trash-2',
     color: 'error',
@@ -261,6 +279,8 @@ function productActions(product: Product, sectionKey: string): DropdownMenuItem[
 }
 
 function groupActions(group: Group): DropdownMenuItem[][] {
+  const visibleGroups = sections.value.flatMap(section => section.group ? [section.group] : [])
+  const order = groupOrder.orderActions(group.id, visibleGroups)
   return [[{
     label: 'Новый товар в группе',
     icon: 'i-lucide-plus',
@@ -269,7 +289,7 @@ function groupActions(group: Group): DropdownMenuItem[][] {
     label: 'Редактировать группу',
     icon: 'i-lucide-pencil',
     onSelect: () => openEditGroup(group)
-  }], [{
+  }], ...(order.length > 0 ? [order] : []), [{
     label: 'Удалить группу',
     icon: 'i-lucide-trash-2',
     color: 'error',
@@ -338,7 +358,7 @@ function groupActions(group: Group): DropdownMenuItem[][] {
           <UInput
             v-model="search"
             icon="i-lucide-search"
-            placeholder="Поиск товаров и групп..."
+            :placeholder="grouped ? 'Поиск товаров и групп...' : 'Поиск товаров...'"
             class="w-full lg:max-w-xs"
           />
 
@@ -362,13 +382,24 @@ function groupActions(group: Group): DropdownMenuItem[][] {
             />
           </div>
 
-          <UTabs
-            v-model="view"
-            :items="viewItems"
-            :content="false"
-            size="sm"
-            class="lg:ml-auto"
-          />
+          <div class="flex flex-wrap items-center gap-2 lg:ml-auto">
+            <UButton
+              v-if="groups.length > 0 && products.length > 0"
+              label="Группировка"
+              icon="i-lucide-layers"
+              :color="grouped ? 'primary' : 'neutral'"
+              :variant="grouped ? 'soft' : 'ghost'"
+              :aria-pressed="grouped"
+              size="sm"
+              @click="toggleGrouping"
+            />
+            <UTabs
+              v-model="view"
+              :items="viewItems"
+              :content="false"
+              size="sm"
+            />
+          </div>
         </div>
 
         <div
@@ -394,21 +425,24 @@ function groupActions(group: Group): DropdownMenuItem[][] {
         <ProductListView
           v-else-if="view === 'list'"
           :sections="sections"
-          :grouped="groups.length > 0"
+          :grouped="grouped"
           :collapsed="collapsed"
+          :can-reorder="!savingOrder"
           :product-actions="productActions"
           :group-actions="groupActions"
           @open="openEdit"
           @toggle="toggleSection"
           @edit-group="openEditGroup"
           @move="moveProduct"
+          @reorder="productOrder.saveOrder"
         />
 
         <ProductCardsView
           v-else
           :sections="sections"
-          :grouped="groups.length > 0"
+          :grouped="grouped"
           :collapsed="collapsed"
+          :can-reorder="!savingOrder"
           :multi-server-enabled="multiServerEnabled"
           :product-actions="productActions"
           :group-actions="groupActions"
@@ -416,6 +450,7 @@ function groupActions(group: Group): DropdownMenuItem[][] {
           @toggle="toggleSection"
           @edit-group="openEditGroup"
           @move="moveProduct"
+          @reorder="productOrder.saveOrder"
         />
       </template>
     </template>

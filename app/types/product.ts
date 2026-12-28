@@ -55,3 +55,5 @@ export interface ProductSection {
   group: Group | null
   products: Product[]
 }
+
+export type OrderPlacement = 'before' | 'after'
