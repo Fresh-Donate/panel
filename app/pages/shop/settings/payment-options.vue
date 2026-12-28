@@ -9,6 +9,14 @@ const fetching = ref(true)
 const options = ref<PaymentOption[]>([])
 const providers = ref<{ providerId: string, name: string }[]>([])
 
+const savingOrder = ref(false)
+const { saveOrder, orderActions } = useItemOrder('payment-options', options, savingOrder, refreshOptions)
+const canReorder = computed(() => options.value.length > 1 && !savingOrder.value)
+const { start, end, isDragged, overItem, leaveItem, dropItem, dropIndicator } = useItemDrag(
+  saveOrder,
+  () => canReorder.value
+)
+
 const showForm = ref(false)
 const editingOption = ref<PaymentOption | null>(null)
 
@@ -17,14 +25,23 @@ function describeOption(option: PaymentOption): string {
   return providers.value.find(p => p.providerId === option.providerId)?.name || option.providerId
 }
 
+async function refreshOptions() {
+  try {
+    options.value = await api<PaymentOption[]>('/payment-options/all')
+    return true
+  } catch (err) {
+    notify.apiError(err, 'Не удалось обновить список методов оплаты.')
+    return false
+  }
+}
+
 async function fetchData() {
   fetching.value = true
   try {
-    const [optionsData, providersData] = await Promise.all([
-      api<PaymentOption[]>('/payment-options/all'),
+    const [, providersData] = await Promise.all([
+      refreshOptions(),
       api<PaymentProvider[]>('/payment-providers')
     ])
-    options.value = optionsData
     providers.value = providersData.map(p => ({ providerId: p.providerId, name: p.name }))
   } catch (err) {
     notify.apiError(err, 'Не удалось загрузить данные.', 'Ошибка загрузки')
@@ -87,7 +104,10 @@ async function deleteOption(option: PaymentOption) {
 <template>
   <UDashboardPanel id="payment-options">
     <template #header>
-      <UDashboardNavbar title="Методы оплаты">
+      <UDashboardNavbar
+        title="Методы оплаты"
+        :ui="{ title: 'max-sm:text-sm' }"
+      >
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -115,6 +135,7 @@ async function deleteOption(option: PaymentOption) {
       <div v-else>
         <UPageCard
           title="Методы оплаты в магазине"
+          :ui="{ container: 'min-w-0' }"
         >
           <!-- Empty state -->
           <div
@@ -140,21 +161,50 @@ async function deleteOption(option: PaymentOption) {
           <!-- Options list -->
           <div
             v-else
-            class="space-y-3"
+            :aria-busy="savingOrder"
+            class="min-w-0 space-y-3 [&_button:focus-visible]:ring-2 [&_button:focus-visible]:ring-primary"
           >
             <div
               v-for="option in options"
               :key="option.id"
-              class="flex items-center justify-between p-4 rounded-xl border border-default"
-              :class="option.enabled ? 'bg-elevated' : 'opacity-60'"
+              :draggable="canReorder"
+              class="flex items-center justify-between gap-2 p-3 sm:p-4 rounded-xl border border-default"
+              :class="[
+                dropIndicator(option.id),
+                { 'bg-elevated': option.enabled, 'opacity-40': isDragged(option.id) }
+              ]"
+              @dragstart="start($event, option.id)"
+              @dragend="end"
+              @dragover="overItem($event, option.id)"
+              @dragleave="leaveItem($event, option.id)"
+              @drop="dropItem($event, option.id)"
             >
-              <div class="flex items-center gap-4 min-w-0">
+              <div class="flex items-center gap-2 sm:gap-4 min-w-0">
+                <UDropdownMenu
+                  v-if="options.length > 1"
+                  :items="orderActions(option.id)"
+                  :content="{ align: 'start' }"
+                >
+                  <UButton
+                    icon="i-lucide-grip-vertical"
+                    variant="ghost"
+                    color="neutral"
+                    size="sm"
+                    square
+                    class="-ml-2 sm:-mr-2 text-muted hover:text-highlighted"
+                    :class="savingOrder ? 'cursor-wait' : 'cursor-grab active:cursor-grabbing'"
+                    title="Изменить порядок"
+                    :aria-label="`Переместить метод «${option.name}»`"
+                  />
+                </UDropdownMenu>
+
                 <USwitch
                   :model-value="option.enabled"
+                  :aria-label="option.name"
                   @update:model-value="toggleEnabled(option)"
                 />
 
-                <div class="size-10 rounded-lg bg-muted/10 flex items-center justify-center shrink-0">
+                <div class="size-10 rounded-lg bg-muted/10 hidden sm:flex items-center justify-center shrink-0">
                   <UIcon
                     :name="option.icon"
                     class="size-5"
@@ -162,7 +212,10 @@ async function deleteOption(option: PaymentOption) {
                 </div>
 
                 <div class="min-w-0">
-                  <p class="font-semibold truncate">
+                  <p
+                    class="text-sm sm:text-base font-semibold line-clamp-2 wrap-anywhere"
+                    :class="{ 'text-muted': !option.enabled }"
+                  >
                     {{ option.name }}
                   </p>
                   <p class="text-xs text-muted mt-0.5 truncate">
@@ -178,6 +231,7 @@ async function deleteOption(option: PaymentOption) {
                   color="neutral"
                   size="sm"
                   square
+                  :aria-label="`Редактировать метод «${option.name}»`"
                   @click="openEdit(option)"
                 />
                 <UButton
@@ -186,6 +240,7 @@ async function deleteOption(option: PaymentOption) {
                   color="error"
                   size="sm"
                   square
+                  :aria-label="`Удалить метод «${option.name}»`"
                   @click="deleteOption(option)"
                 />
               </div>

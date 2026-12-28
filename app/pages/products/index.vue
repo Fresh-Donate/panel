@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PRODUCT_TYPES } from '~/types'
-import type { Group, OrderPlacement, Product, ProductSection, ProductType, Server } from '~/types'
+import type { Group, Product, ProductSection, ProductType, Server } from '~/types'
 import type { DropdownMenuItem, TabsItem } from '@nuxt/ui'
 
 const api = useApi()
@@ -15,6 +15,8 @@ const servers = ref<Server[]>([])
 const multiServerEnabled = ref(false)
 const loading = ref(true)
 const savingOrder = ref(false)
+const productOrder = useItemOrder('products', products, savingOrder)
+const groupOrder = useItemOrder('groups', groups, savingOrder)
 
 const showProductForm = ref(false)
 const editingProduct = ref<Product | null>(null)
@@ -254,53 +256,10 @@ function moveTargets(product: Product, from: string): DropdownMenuItem[] {
   return targets
 }
 
-function applyOrder<T extends { id: string }>(items: T[], ids: string[]): T[] {
-  const positions = new Map(ids.map((id, index) => [id, index]))
-  return [...items].sort((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1))
-}
-
-async function saveOrder(resource: 'products' | 'groups', id: string, targetId: string, placement: OrderPlacement) {
-  if (savingOrder.value) return
-  savingOrder.value = true
-  try {
-    const ids = await api<string[]>(`/${resource}/order`, { method: 'PUT', body: { id, targetId, placement } })
-    if (resource === 'products') products.value = applyOrder(products.value, ids)
-    else groups.value = applyOrder(groups.value, ids)
-    notify.success(resource === 'products' ? 'Порядок товаров сохранён' : 'Порядок групп сохранён')
-  } catch (err) {
-    notify.apiError(err, 'Не удалось сохранить порядок.')
-  } finally {
-    savingOrder.value = false
-  }
-}
-
-function reorderProduct(id: string, targetId: string, placement: OrderPlacement) {
-  return saveOrder('products', id, targetId, placement)
-}
-
-function orderActions(resource: 'products' | 'groups', id: string, items: { id: string }[]): DropdownMenuItem[] {
-  const index = items.findIndex(item => item.id === id)
-  if (index === -1 || items.length < 2) return []
-
-  const above = items[index - 1]
-  const below = items[index + 1]
-  return [{
-    label: 'Переместить выше',
-    icon: 'i-lucide-arrow-up',
-    disabled: !above || savingOrder.value,
-    onSelect: () => above && saveOrder(resource, id, above.id, 'before')
-  }, {
-    label: 'Переместить ниже',
-    icon: 'i-lucide-arrow-down',
-    disabled: !below || savingOrder.value,
-    onSelect: () => below && saveOrder(resource, id, below.id, 'after')
-  }]
-}
-
 function productActions(product: Product, sectionKey: string): DropdownMenuItem[][] {
   const targets = moveTargets(product, sectionKey)
   const section = sections.value.find(section => section.key === sectionKey)
-  const order = orderActions('products', product.id, section?.products ?? [])
+  const order = productOrder.orderActions(product.id, section?.products ?? [])
   return [[{
     label: 'Редактировать',
     icon: 'i-lucide-pencil',
@@ -321,7 +280,7 @@ function productActions(product: Product, sectionKey: string): DropdownMenuItem[
 
 function groupActions(group: Group): DropdownMenuItem[][] {
   const visibleGroups = sections.value.flatMap(section => section.group ? [section.group] : [])
-  const order = orderActions('groups', group.id, visibleGroups)
+  const order = groupOrder.orderActions(group.id, visibleGroups)
   return [[{
     label: 'Новый товар в группе',
     icon: 'i-lucide-plus',
@@ -475,7 +434,7 @@ function groupActions(group: Group): DropdownMenuItem[][] {
           @toggle="toggleSection"
           @edit-group="openEditGroup"
           @move="moveProduct"
-          @reorder="reorderProduct"
+          @reorder="productOrder.saveOrder"
         />
 
         <ProductCardsView
@@ -491,7 +450,7 @@ function groupActions(group: Group): DropdownMenuItem[][] {
           @toggle="toggleSection"
           @edit-group="openEditGroup"
           @move="moveProduct"
-          @reorder="reorderProduct"
+          @reorder="productOrder.saveOrder"
         />
       </template>
     </template>

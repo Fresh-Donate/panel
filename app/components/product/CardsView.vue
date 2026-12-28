@@ -20,10 +20,10 @@ const emit = defineEmits<{
   reorder: [productId: string, targetId: string, placement: OrderPlacement]
 }>()
 
-const { source, target, start, over, leave, drop, end, isDragged, overProduct, leaveProduct, dropProduct, dropIndicator } = useProductDrag(
-  (productId, from, to) => emit('move', productId, from, to),
+const { source, target, start, over, leave, drop, end, isDragged, overItem, leaveItem, dropItem, dropIndicator } = useItemDrag(
   (productId, targetId, placement) => emit('reorder', productId, targetId, placement),
-  () => props.canReorder
+  () => props.canReorder,
+  (productId, from, to) => emit('move', productId, from, to)
 )
 
 const visibleSections = computed(() =>
@@ -68,9 +68,9 @@ const visibleSections = computed(() =>
             @open="emit('open', $event)"
             @dragstart="start($event, product.id, section.key)"
             @dragend="end"
-            @dragover="overProduct($event, product.id, section.key)"
-            @dragleave="leaveProduct($event, product.id, section.key)"
-            @drop="dropProduct($event, product.id, section.key)"
+            @dragover="overItem($event, product.id, section.key)"
+            @dragleave="leaveItem($event, product.id, section.key)"
+            @drop="dropItem($event, product.id, section.key)"
           />
         </div>
 
